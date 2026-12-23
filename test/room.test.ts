@@ -144,6 +144,22 @@ describe('roomKit', () => {
     expect(b!.z).toBe(1500);
   });
 
+  it('has every look a mirrored piece needs: roomScene draws it as that look turned over in its tile', () => {
+    // a kiosk drawn from one side only, 12 wide with its left half red
+    const oneWay = () => cast([
+      ['test.room', LAYOUT],
+      ['floor', plain(200, 100, 0x808080)],
+      ['kiosk_a_0_4_0', { width: 12, height: 20, argb: (x) => (x < 6 ? 0xffff0000 : 0xff0000ff) }],
+    ]);
+    const [kiosk] = roomKit([oneWay()], 'test', [])!.furniture, [own] = kiosk!.looks[kiosk!.look['4']!]!;
+    const item = { sprite: 'kiosk', x: 2, y: 1, z: 0, rotation: 2 };
+    const plainScene = roomScene([oneWay()], 'test', [item])!, scene = roomScene([oneWay()], 'test', [{ ...item, mirrored: true }])!;
+    const tile = scene.offsetX + 16, y = scene.offsetY + 24 + own!.y + 5, left = tile + scene.zoom - own!.x - own!.width;
+    expect([at(scene, left + 1, y), at(scene, left + 11, y), at(scene, left - 1, y)]).toEqual([[0, 0, 255], [255, 0, 0], [128, 128, 128]]);
+    // without the flag the client takes the next picture it has, as it is
+    expect([at(plainScene, tile + own!.x + 1, y), at(plainScene, tile + own!.x + 11, y)]).toEqual([[255, 0, 0], [0, 0, 255]]);
+  });
+
   it('names what is in the room without a picture, also a piece with only a shadow at that width', () => {
     expect(kit([{ sprite: 'Table', x: 3, y: 3, z: 0, rotation: 0, extra: true }]).missing).toEqual(['poster', 'Table']);
     expect(roomKit([room()], 'other', [])).toBeNull();

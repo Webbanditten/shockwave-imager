@@ -148,7 +148,7 @@ A public room as the client builds it, for an editor that puts Habbos into it. T
 |---|---|
 | `casts` | The room's casts, comma separated, read from `ROOM_CAST_PATH` (Kepler: `rooms.ccts`). |
 | `layout` | The layout's name: its `<layout>.room` field (Kepler: `rooms_models.model_name`). |
-| `items` | The room's own furniture (Kepler: `public_items` without the invisible ones): `[{ "sprite", "x", "y", "z", "rotation", "extra" }]`. `extra: true` for a piece sent with a second number, whose rotation the client reads as its width. |
+| `items` | The room's own furniture (Kepler: `public_items` without the invisible ones): `[{ "sprite", "x", "y", "z", "rotation", "extra", "mirrored" }]`. `extra: true` for a piece sent with a second number, whose rotation the client reads as its width. `mirrored: true` for a piece drawn from the picture of its mirror image (4 for 2, 0 for 6), turned over. |
 | `flat` | `true`: the whole room as one PNG. |
 | `kit` | `true`: the room in pieces instead, for an editor that moves its furniture (below). |
 
