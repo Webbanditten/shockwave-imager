@@ -4,11 +4,11 @@
  * page runs it in the browser.
  *
  * Casts: `<furniPath>/hh_furni_xx_<class>.cct`, posters `<furniPath>/hh_furni_xx_poster_<n>.cct`; a class without its
- * own cast is looked up in `sharedCasts` (e.g. the pet items in hh_pets). Parsed casts stay in memory (`maxCasts`,
- * least recently used out), missing ones are remembered for 10 minutes. Habbos need the people casts, hh_human and the
+ * own cast is looked up in `sharedCasts` (e.g. the pet items in hh_pets). Parsed casts stay in memory (`maxCasts`
+ * and `maxCastBytes`, least recently used out), missing ones are remembered for 10 minutes. Habbos need the people casts, hh_human and the
  * figure data (`peopleCasts`, `humanCast`, `figureData`), reloaded every hour.
  */
-import { loadCast, renderFloorFurni, renderIcon, renderPoster, renderWallItem, type FurniCast, type Rendered } from './render';
+import { castBytes, loadCast, renderFloorFurni, renderIcon, renderPoster, renderWallItem, type FurniCast, type Rendered } from './render';
 import { renderAnimation } from './animation';
 import { PeopleAssets, guessSex, parseBotFigure, parseFigure, parseFigureData, partChoices, renderAvatar, roomHeightFactor, roomZoom, websiteAvatar, websiteAvatarFrames, type AvatarImage, type FigureData, type PartModel } from './avatar';
 import { encodeApng } from './apng';
@@ -32,6 +32,8 @@ export interface ImagerOptions {
   figureData?: string;
   /** How many parsed casts to keep in memory. */
   maxCasts?: number;
+  /** And how much memory they may take, about (a public room's pictures are megabytes, a furni's kilobytes). */
+  maxCastBytes?: number;
   /** Folder of the room casts (a bot's `casts=`: hh_room_kitchen, ...). */
   roomCastPath?: string;
   /** Casts (names, in roomCastPath) the client always has loaded that public rooms take furniture from. */
@@ -45,6 +47,7 @@ export const DEFAULTS: Required<ImagerOptions> = {
   humanCast: 'dcr/hh_human.cct',
   figureData: 'gamedata/figuredata.txt',
   maxCasts: 400,
+  maxCastBytes: 48 * 1024 * 1024,
   roomCastPath: 'dcr',
   roomSharedCasts: ['hh_furni_classes', 'hh_kiosk_room'],
 };
@@ -91,8 +94,19 @@ export function createRenderer(readAsset: ReadAsset, options: ImagerOptions = {}
     }
     const cast = await pending;
     casts.set(path, { cast, at: Date.now() });
-    while (casts.size > o.maxCasts) casts.delete(casts.keys().next().value!);
+    trimCasts();
     return cast;
+  }
+
+  /** Least recently used casts out until the rest fits. A cast grows while it's drawn from, so this counts them all. */
+  function trimCasts() {
+    let bytes = 0;
+    for (const { cast } of casts.values()) if (cast) bytes += castBytes(cast);
+    for (const [path, { cast }] of casts) {
+      if (casts.size <= o.maxCasts && bytes <= o.maxCastBytes) break;
+      casts.delete(path);
+      if (cast) bytes -= castBytes(cast);
+    }
   }
 
   /** The class's own cast, else the first shared cast that has its members. */

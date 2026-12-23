@@ -3,7 +3,9 @@ import { createServer, type Server } from 'node:http';
 import { createHash } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { PNG } from 'pngjs';
+import { readFile } from 'node:fs/promises';
 import { createImager } from '../src/app';
+import { createRenderer } from '../src/imager';
 
 // The service over the casts in samples/ (three furni and the Habbo casts).
 let server: Server;
@@ -170,5 +172,30 @@ describe('avatar', () => {
   it('answers 400 without a figure, 404 for figures it does not draw', async () => {
     expect((await get('/avatar')).status).toBe(400);
     expect((await get('/avatar?figure=hd-180-1.ch-210-66')).status).toBe(404); // not a 2006 figure
+  });
+});
+
+describe('memory', () => {
+  /** How often each cast is read when the same three furni are drawn twice. */
+  async function reads(maxCastBytes?: number) {
+    const read: string[] = [];
+    const renderer = createRenderer(async (path) => {
+      const bytes = await readFile(`samples/${path}`).catch(() => null);
+      if (bytes && path.startsWith('hof_furni/')) read.push(path);
+      return bytes;
+    }, { maxCastBytes });
+    const pictures: string[] = [];
+    for (let i = 0; i < 2; i++) for (const sprite of ['chair_norja', 'hc_lmp', 'chair_norja']) {
+      const picture = await renderer.render('/furni', new URLSearchParams({ sprite }));
+      pictures.push(createHash('sha1').update(JSON.stringify(picture)).digest('hex'));
+    }
+    return { read, pictures };
+  }
+
+  it('keeps casts until they take more than maxCastBytes, and draws the same either way', async () => {
+    const kept = await reads(), dropped = await reads(1);
+    expect(kept.read).toHaveLength(2);
+    expect(dropped.read.length).toBeGreaterThan(2);
+    expect(dropped.pictures).toEqual(kept.pictures);
   });
 });

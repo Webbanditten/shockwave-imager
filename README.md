@@ -188,6 +188,7 @@ cast for that furni, or a figure it doesn't handle), `502` when a cast can't be 
 | `ROOM_CAST_PATH` | `dcr` | Folder of the room casts that a bot's `casts=` and `/room` name. |
 | `ROOM_SHARED_CASTS` | `hh_furni_classes,hh_kiosk_room` | Casts in `ROOM_CAST_PATH` every room may use pictures from. |
 | `MAX_CASTS` | `400` | Parsed casts kept in memory (least recently used out). Missing casts are remembered for 10 minutes, the Habbo casts reloaded every hour. |
+| `MAX_CAST_MB` | `48` | About how much memory the kept casts may take, with the pictures unpacked from them (public rooms are the big ones). |
 
 ## How it draws
 

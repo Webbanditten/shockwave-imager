@@ -21,6 +21,7 @@ const imager = createImager({
   humanCast: process.env.HUMAN_CAST,
   figureData: process.env.FIGURE_DATA,
   maxCasts: process.env.MAX_CASTS ? Number(process.env.MAX_CASTS) : undefined,
+  maxCastBytes: process.env.MAX_CAST_MB ? Number(process.env.MAX_CAST_MB) * 1024 * 1024 : undefined,
   roomCastPath: process.env.ROOM_CAST_PATH,
   roomSharedCasts: list(process.env.ROOM_SHARED_CASTS),
 });
