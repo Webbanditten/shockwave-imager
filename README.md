@@ -139,13 +139,31 @@ The top-level `colours` has every colour players pick from per part, for pieces 
 
 A player's look in the bot format, `{ figure, sex }`, to start a bot from a Habbo.
 
+### `POST /room`
+
+A public room as the client builds it, for an editor that puts Habbos into it. The body is JSON:
+
+| Field | Meaning |
+|---|---|
+| `casts` | The room's casts, comma separated, read from `ROOM_CAST_PATH` (Kepler: `rooms.ccts`). |
+| `layout` | The layout's name: its `<layout>.room` field (Kepler: `rooms_models.model_name`). |
+| `items` | The room's own furniture (Kepler: `public_items` without the invisible ones): `[{ "sprite", "x", "y", "z", "rotation", "extra" }]`. `extra: true` for a piece sent with a second number, whose rotation the client reads as its width. |
+| `flat` | `true`: the whole room as one PNG. |
+
+The answer is `{ zoom, heightFactor, offsetX, offsetY, width, height, slices: [{ x, y, width, height, z, add, png }], missing }`
+(`png` in base64). Tile (x, y) at height h has its left corner, at the middle of its height, at
+`offsetX + (x - y) * zoom / 2`, `offsetY + (x + y) * zoom / 4 - h * heightFactor`. Draw the slices in order; a Habbo on
+that tile goes before the first slice whose `z` is above `1000 * (x + y + 1) + 2` (plus `1000 * h` at zoom 64), and is
+then behind the counter and in front of the wall as in the hotel. A slice with `add` is light: add it to what is below
+(canvas `lighter`). `missing` names furniture the casts have no picture for. Animations and billboards aren't drawn.
+
 ### `GET /health`
 
 `ok <n> casts`.
 
 ### Answers
 
-`200` with the picture, `400` for a malformed `sprite` or a missing `figure`, `404` when there is nothing to draw (no
+`200` with the picture, `400` for a malformed `sprite` or a missing `figure` (or a `/room` body that isn't one), `404` when there is nothing to draw (no
 cast for that furni, or a figure it doesn't handle), `502` when a cast can't be fetched (the log says which).
 
 ## Configuration
@@ -159,7 +177,8 @@ cast for that furni, or a figure it doesn't handle), `502` when a cast can't be 
 | `PEOPLE_CASTS` | `dcr/hh_people_1.cct,dcr/hh_people_2.cct,dcr/hh_people_small_1.cct,dcr/hh_people_small_2.cct` | Comma separated. |
 | `HUMAN_CAST` | `dcr/hh_human.cct` | |
 | `FIGURE_DATA` | `gamedata/figuredata.txt` | |
-| `ROOM_CAST_PATH` | `dcr` | Folder of the room casts a bot's `casts=` names. |
+| `ROOM_CAST_PATH` | `dcr` | Folder of the room casts that a bot's `casts=` and `/room` name. |
+| `ROOM_SHARED_CASTS` | `hh_furni_classes,hh_kiosk_room` | Casts in `ROOM_CAST_PATH` every room may use pictures from. |
 | `MAX_CASTS` | `400` | Parsed casts kept in memory (least recently used out). Missing casts are remembered for 10 minutes, the Habbo casts reloaded every hour. |
 
 ## How it draws
@@ -172,6 +191,8 @@ cast for that furni, or a figure it doesn't handle), `502` when a cast can't be 
 - **Habbos** (`src/avatar.ts`): the figure against the figure part list, then the parts in the client's order for the
   direction and action, `<size>_<action>_<part>_<model>_<direction>_<frame>` members, ink 41 with the part colour, the
   mirrored canvas for directions 4-6, hand items and the dance tables from `hh_human`.
+- **Rooms** (`src/room.ts`): the layout field's elements (ink, blend, stretching, `#locZ`) and the room's furniture with
+  the client's depths, cut into slices wherever a Habbo can stand in between.
 - **Casts** (`src/director/`): a reader for Director's afterburned (`.cct`/`.dcr`) and uncompressed files, written from
   the format knowledge in [ProjectorRays](https://github.com/ProjectorRays/ProjectorRays) and ScummVM's Director engine.
 - **Encoders**: PNG (pngjs), animated PNG (`src/apng.ts`, only the changed rectangle per frame) and GIF

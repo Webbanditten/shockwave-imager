@@ -22,6 +22,7 @@ const imager = createImager({
   figureData: process.env.FIGURE_DATA,
   maxCasts: process.env.MAX_CASTS ? Number(process.env.MAX_CASTS) : undefined,
   roomCastPath: process.env.ROOM_CAST_PATH,
+  roomSharedCasts: list(process.env.ROOM_SHARED_CASTS),
 });
 
 const port = Number(process.env.PORT ?? 8096);

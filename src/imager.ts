@@ -14,6 +14,7 @@ import { PeopleAssets, guessSex, parseBotFigure, parseFigure, parseFigureData, p
 import { encodeApng } from './apng';
 import { encodeGif } from './gif';
 import { avatarOptions } from './avatar-query';
+import { roomScene, type RoomItem, type RoomScene } from './room';
 
 /** An asset's bytes, or null when it doesn't exist (throw for other failures). */
 export type ReadAsset = (path: string) => Promise<Uint8Array | null>;
@@ -33,6 +34,8 @@ export interface ImagerOptions {
   maxCasts?: number;
   /** Folder of the room casts (a bot's `casts=`: hh_room_kitchen, ...). */
   roomCastPath?: string;
+  /** Casts (names, in roomCastPath) the client always has loaded that public rooms take furniture from. */
+  roomSharedCasts?: string[];
 }
 
 export const DEFAULTS: Required<ImagerOptions> = {
@@ -43,6 +46,7 @@ export const DEFAULTS: Required<ImagerOptions> = {
   figureData: 'gamedata/figuredata.txt',
   maxCasts: 400,
   roomCastPath: 'dcr',
+  roomSharedCasts: ['hh_furni_classes', 'hh_kiosk_room'],
 };
 
 const MISSING_MS = 10 * 60 * 1000;
@@ -135,6 +139,32 @@ export function createRenderer(readAsset: ReadAsset, options: ImagerOptions = {}
       if (cast) out.push(cast);
     }
     return out;
+  }
+
+  /** What a room is made of, for roomScene: its casts, over the ones the client always has (the water coolers'
+   *  pictures and the room-o-matics' are there). */
+  async function sceneCasts(names: string): Promise<FurniCast[] | 'bad'> {
+    const own = await roomCasts(new URLSearchParams({ casts: names }));
+    if (own === 'bad' || own.length === 0) return own;
+    const path = o.roomCastPath.replace(/^\/+|\/+$/g, '');
+    const shared = await Promise.all(o.roomSharedCasts.map((name) => getCast(`${path ? path + '/' : ''}${name}.cct`)));
+    return [...shared.filter((c): c is FurniCast => !!c), ...own];
+  }
+
+  /** A public room with its furniture, in slices a Habbo can stand between (see room.ts): POST /room with
+   *  { casts: "hh_room_kitchen", layout: "cr_kitchen", items: [{ sprite, x, y, z, rotation, extra }], flat }. */
+  async function room(body: unknown): Promise<RoomScene | null | 'bad'> {
+    const b = (body ?? {}) as { casts?: unknown; layout?: unknown; items?: unknown; flat?: unknown };
+    if (typeof b.casts !== 'string' || typeof b.layout !== 'string' || !/^[A-Za-z0-9_]{1,60}$/.test(b.layout)) return 'bad';
+    if (b.items !== undefined && (!Array.isArray(b.items) || b.items.length > 2000)) return 'bad';
+    const items: RoomItem[] = [];
+    for (const i of (b.items ?? []) as Record<string, unknown>[]) {
+      const [x, y, z, rotation] = [i?.x, i?.y, i?.z ?? 0, i?.rotation ?? 0].map(Number) as [number, number, number, number];
+      if (typeof i?.sprite !== 'string' || !/^[A-Za-z0-9_.* -]{1,100}$/.test(i.sprite) || ![x, y, rotation].every((n) => Number.isFinite(n) && Math.abs(n) <= 200) || !Number.isFinite(z)) return 'bad';
+      items.push({ sprite: i.sprite, x, y, z, rotation, extra: i.extra === true });
+    }
+    const casts = await sceneCasts(b.casts);
+    return casts === 'bad' ? 'bad' : roomScene(casts, b.layout, items, b.flat === true);
   }
 
   /** A bot (its figure in the client's bot format) in its room: the room's own parts, and the room's zoom (most
@@ -263,7 +293,7 @@ export function createRenderer(readAsset: ReadAsset, options: ImagerOptions = {}
     return pathname === '/avatar' ? renderHabbo(q) : renderFurni(q);
   }
 
-  return { render, parts, convert, castCount: () => casts.size, figureData: async () => (await getPeople()).data };
+  return { render, parts, convert, room, castCount: () => casts.size, figureData: async () => (await getPeople()).data };
 }
 
 /** The colours the figure data offers per part (both sexes): skin for the head parts, the top's for the sleeves. */

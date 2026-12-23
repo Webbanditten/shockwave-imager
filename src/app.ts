@@ -7,6 +7,8 @@
  *   GET /avatar?figure=1500118001275343000521525&sex=M&size=b&direction=2&head_direction=3&action=wav&gesture=sml&crr=5&frame=1&head=1
  *   GET /avatar?figure=...&dance=2      (dances 1-4, and action=wav|wlk|spk with anim=1: an animated PNG)
  *   format=gif on both: a GIF instead of the PNG / animated PNG (bg=RRGGBB draws it onto that colour)
+ *   POST /room {"casts":"hh_room_kitchen","layout":"cr_kitchen","items":[{"sprite":"chair","x":1,"y":2,"z":0,"rotation":2}]}
+ *                                       (a public room in slices, as JSON; "flat": true answers one PNG of it)
  *   GET /health
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -68,6 +70,24 @@ export function createImager(config: ImagerConfig) {
       }
       return;
     }
+    if (url.pathname === '/room' && req.method === 'POST') {
+      try {
+        const body = await readJson(req);
+        const scene = body === undefined ? 'bad' : await renderer.room(body);
+        if (scene === 'bad') return void res.writeHead(400, { 'Content-Type': 'text/plain' }).end('bad room');
+        if (!scene) return void res.writeHead(404, { 'Content-Type': 'text/plain' }).end('no such room layout in these casts');
+        if ((body as { flat?: unknown }).flat === true) {
+          const { width, height, rgba } = scene.slices[0]!;
+          return void res.writeHead(200, { 'Content-Type': 'image/png' }).end(png(width, height, rgba));
+        }
+        const slices = scene.slices.map(({ rgba, ...s }) => ({ ...s, png: png(s.width, s.height, rgba).toString('base64') }));
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ...scene, slices }));
+      } catch (e) {
+        console.error(url.pathname, (e as Error).message);
+        res.writeHead(502, { 'Content-Type': 'text/plain' }).end('renderer error');
+      }
+      return;
+    }
     if ((url.pathname !== '/furni' && url.pathname !== '/avatar') || req.method !== 'GET') {
       res.writeHead(404).end();
       return;
@@ -91,6 +111,28 @@ export function createImager(config: ImagerConfig) {
   }
 
   return { handle, castCount: renderer.castCount };
+}
+
+/** A request's JSON body (at most 256 KB), or undefined when it isn't one. */
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > 256 * 1024) return undefined;
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
+function png(width: number, height: number, rgba: Uint8ClampedArray): Buffer {
+  const out = new PNG({ width, height });
+  out.data.set(rgba);
+  return PNG.sync.write(out);
 }
 
 function encode(result: Picture, q: URLSearchParams): { body: Uint8Array; type: string } {
