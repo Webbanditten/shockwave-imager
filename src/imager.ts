@@ -166,7 +166,7 @@ export function createRenderer(readAsset: ReadAsset, options: ImagerOptions = {}
   }
 
   /** A public room with its furniture, in slices a Habbo can stand between (see room.ts): POST /room with
-   *  { casts: "hh_room_kitchen", layout: "cr_kitchen", items: [{ sprite, x, y, z, rotation, extra }], flat }, or, with
+   *  { casts: "hh_room_kitchen", layout: "cr_kitchen", items: [{ sprite, x, y, z, rotation, extra, mirrored }], flat }, or, with
    *  kit: true, in parts with all the furniture the room's casts can draw. */
   async function room(body: unknown): Promise<RoomScene | RoomKit | null | 'bad'> {
     const b = (body ?? {}) as { casts?: unknown; layout?: unknown; items?: unknown; flat?: unknown; kit?: unknown };
@@ -176,7 +176,7 @@ export function createRenderer(readAsset: ReadAsset, options: ImagerOptions = {}
     for (const i of (b.items ?? []) as Record<string, unknown>[]) {
       const [x, y, z, rotation] = [i?.x, i?.y, i?.z ?? 0, i?.rotation ?? 0].map(Number) as [number, number, number, number];
       if (typeof i?.sprite !== 'string' || !/^[A-Za-z0-9_.* -]{1,100}$/.test(i.sprite) || ![x, y, rotation].every((n) => Number.isFinite(n) && Math.abs(n) <= 200) || !Number.isFinite(z)) return 'bad';
-      items.push({ sprite: i.sprite, x, y, z, rotation, extra: i.extra === true });
+      items.push({ sprite: i.sprite, x, y, z, rotation, extra: i.extra === true, mirrored: i.mirrored === true });
     }
     const casts = await sceneCasts(b.casts);
     if (casts === 'bad') return 'bad';

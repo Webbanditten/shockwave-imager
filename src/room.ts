@@ -26,6 +26,8 @@ export interface RoomItem {
   rotation: number;
   /** sent with a second number (" 2"): the client reads the rotation as the piece's width, 2 as its length */
   extra?: boolean;
+  /** drawn from the picture of the way its mirror image faces (4 for 2, 0 for 6), turned over */
+  mirrored?: boolean;
 }
 
 export interface RoomGeometry {
@@ -243,7 +245,8 @@ function itemSprites(item: RoomItem, names: Map<string, Named>, g: RoomGeometry,
   const propsEntry = names.get(`${cls}.props`.toLowerCase());
   const props = propsEntry ? lingoValue(fieldText(propsEntry.cast, `${cls}.props`) ?? '[:]') : undefined;
   const dims = item.extra ? `_${item.rotation}_2` : '';
-  let direction = item.extra ? undefined : ((item.rotation % 8) + 8) % 8;
+  const mirrored = !!item.mirrored && !item.extra;
+  let direction = item.extra ? undefined : (((mirrored ? 6 - item.rotation : item.rotation) % 8) + 8) % 8;
   const member = (letter: string, dir: number | undefined) =>
     bitmap(`${cls}_${letter}_0${dims}${dir === undefined ? '' : `_${dir}`}_0`) ?? bitmap(`${cls}_${letter}_0${dims}_0_0`);
   // no first layer in this direction: the next one, up to 7
@@ -260,7 +263,7 @@ function itemSprites(item: RoomItem, names: Map<string, Named>, g: RoomGeometry,
     let blend = num(prop(p, 'blend'), 100);
     if (letter === 'sd' && blend === 100) blend = 20;
     out.push({
-      layer: { name: found.slot.member.name ?? letter, decoded, flip: found.flip, ink: num(prop(p, 'ink'), 8), blend, bgColor: undefined, z: 0, order: 0, shiftX: 0, shiftY: 0, xFactor: g.zoom },
+      layer: { name: found.slot.member.name ?? letter, decoded, flip: found.flip !== mirrored, ink: num(prop(p, 'ink'), 8), blend, bgColor: undefined, z: 0, order: 0, shiftX: 0, shiftY: 0, xFactor: g.zoom },
       locX, locY, z: Math.round(base + zshift), order: order + out.length / 100,
     });
   };
