@@ -30,6 +30,12 @@ export interface FurniCast {
   names: Map<string, { slot: CastMemberSlot; flip: boolean }>;
 }
 
+/** What a cast takes in memory, about: its file unpacked, and every picture decoded from it so far (they stay with it). */
+const castSizes = new WeakMap<FurniCast, number>();
+export function castBytes(cast: FurniCast): number {
+  return castSizes.get(cast) ?? 0;
+}
+
 export function loadCast(data: Uint8Array): FurniCast {
   const file = new MovieFile(data);
   const names = new Map<string, { slot: CastMemberSlot; flip: boolean }>();
@@ -38,6 +44,7 @@ export function loadCast(data: Uint8Array): FurniCast {
     if (name) names.set(name.toLowerCase(), { slot, flip: false }); // a later duplicate wins, like pAllMemNumList
   }
   const cast: FurniCast = { file, names };
+  castSizes.set(cast, data.length * 3);
   const index = fieldText(cast, 'memberalias.index');
   for (const line of (index ?? '').split(/[\r\n]+/)) {
     const eq = line.indexOf('=');
@@ -103,6 +110,7 @@ export function decode(cast: FurniCast, slot: CastMemberSlot): Decoded | null {
   if (bitmap && bitmap.width <= 1 && bitmap.height <= 1) bitmap = null;
   const result = bitmap ? { bitmap, regX: info.regX - info.initialLeft, regY: info.regY - info.initialTop, palette: paletteColors } : null;
   decodedCache.set(slot, result);
+  if (bitmap) castSizes.set(cast, castBytes(cast) + bitmap.width * bitmap.height * 5); // RGBA + its palette index
   return result;
 }
 
