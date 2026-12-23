@@ -9,6 +9,9 @@
  * 1000 * (x + y + 1) + 2 (plus 1000 per height level in a 64 px room), so everything between two such depths is one
  * picture. Draw the slices in order and a Habbo before the first slice whose z is above its own: it then stands behind
  * the counter and in front of the wall, as in the hotel. Light layers (Add ink) are slices of their own (`add`).
+ *
+ * For an editor that moves the furniture too, roomKit gives the parts instead: the layout's own sprites one by one, and
+ * every piece of furniture the casts can draw, in all its directions, its layers placed relative to its tile.
  */
 import { MemberType, type Bitmap, type CastMemberSlot } from './director/index';
 import { lingoValue, prop, type LingoValue } from './lingo-value';
@@ -52,6 +55,30 @@ export interface RoomScene extends RoomGeometry {
   height: number;
   slices: RoomSlice[];
   /** furniture and elements the casts have no picture for */
+  missing: string[];
+}
+
+/** One layer of a piece of furniture: where its picture is from its tile's left corner (at the middle of the tile's
+ *  height, lifted by the piece's height), and its depth above the tile's 1000 * (x + y + 1) (+ 1000 * z at zoom 64). */
+export type KitLayer = RoomSlice;
+
+export interface KitPiece {
+  sprite: string;
+  /** the rotations it has a picture of its own for */
+  directions: number[];
+  /** for a piece sent with `extra`: the widths (its rotation) it has pictures for */
+  widths: number[];
+  /** what each rotation (0 to 7), or width with `extra` ("w1", "w2", ...), looks like: an index into `looks` */
+  look: Record<string, number>;
+  looks: KitLayer[][];
+}
+
+export interface RoomKit extends RoomGeometry {
+  width: number;
+  height: number;
+  /** the layout's own sprites, back to front, each with its exact depth */
+  elements: RoomSlice[];
+  furniture: KitPiece[];
   missing: string[];
 }
 
@@ -245,6 +272,7 @@ function itemSprites(item: RoomItem, names: Map<string, Named>, g: RoomGeometry,
     const dir = direction ?? 0;
     add(found, letter, Array.isArray(zshift) ? num(zshift[zshift.length > dir ? dir : 0]) : 0);
   }
+  if (out.length === 0) return out; // the client gives up on a piece without a first layer, its shadow too
   const shadow = (direction === undefined ? undefined : bitmap(`${cls}_sd_${direction}`)) ?? bitmap(`${cls}_sd`);
   if (shadow) add(shadow, 'sd', -4000);
   return out;
@@ -336,6 +364,78 @@ export function roomScene(casts: FurniCast[], layout: string, items: RoomItem[],
     s.y -= view.y;
   }
   return { ...g, offsetX: g.offsetX - x0 - view.x, offsetY: g.offsetY - y0 - view.y, width: view.width, height: view.height, slices, missing: [...missing] };
+}
+
+/** One sprite as a picture of its own, where it is on the stage. */
+function alone(s: Sprite): RoomSlice {
+  const { left, top, right, bottom } = box(s);
+  const canvas = new Canvas(right - left, bottom - top, -left, -top);
+  const add = s.layer.ink === ADD;
+  if (add) drawLight(canvas, s);
+  else drawLayer(canvas, { ...s.layer, shiftX: s.locX, shiftY: s.locY });
+  return { x: left, y: top, width: canvas.width, height: canvas.height, rgba: canvas.data, z: s.z, add };
+}
+
+/**
+ * The room `layout` in parts: its own sprites, and all the furniture its casts have pictures for. Draw everything by
+ * depth: an element's `z`, or a layer's `z` + 1000 * (x + y + 1) for its piece on tile (x, y), plus 1000 per height level
+ * at zoom 64; between equals elements come first, then furniture in its order. `items` (the furniture that is there)
+ * only make the picture big enough. Null when the casts have no such layout.
+ */
+export function roomKit(casts: FurniCast[], layout: string, items: RoomItem[]): RoomKit | null {
+  const text = layoutText(casts, layout);
+  const g = roomGeometry(casts, layout);
+  if (text === undefined || !g) return null;
+  const names = nameTable(casts);
+  const elements = elementSprites(text, names, new Set()).sort((a, b) => a.z - b.z || a.order - b.order).map(alone);
+
+  const found = new Map<string, { name: string; directions: Set<number>; widths: Set<number> }>();
+  for (const [key, { slot, cast }] of names) {
+    if (slot.member.memberType !== MemberType.Bitmap) continue;
+    const m = /^(.+)_a_0_(\d)(_2)?_0$/.exec(key);
+    if (!m || m[1]!.startsWith('--')) continue; // "--" in front: a line somebody took out of the alias index
+    // the name as the cast spells it (an alias keeps the spelling of its line, which nameTable lowers)
+    const spelled = slot.member.name && slot.member.name.toLowerCase().startsWith(m[1]! + '_a_0') ? slot.member.name.slice(0, m[1]!.length) : spelling(cast, m[1]!);
+    const piece = found.get(m[1]!) ?? { name: spelled, directions: new Set<number>(), widths: new Set<number>() };
+    if (m[3]) piece.widths.add(+m[2]!);
+    else if (+m[2]! < 8) piece.directions.add(+m[2]!);
+    found.set(m[1]!, piece);
+  }
+  const point = { zoom: g.zoom, heightFactor: g.heightFactor, offsetX: 0, offsetY: 0 };
+  const furniture = [...found.values()].map((p): KitPiece => {
+    const looks: KitLayer[][] = [];
+    const look: Record<string, number> = {};
+    const seen = new Map<string, number>();
+    const at = (key: string, rotation: number, extra: boolean) => {
+      const sprites = itemSprites({ sprite: p.name, x: 0, y: 0, z: 0, rotation, extra }, names, point, 0);
+      if (sprites.length === 0) return;
+      const id = sprites.map((s) => [s.layer.name, s.layer.flip, s.locX, s.locY, s.z].join()).join('|');
+      if (!seen.has(id)) {
+        seen.set(id, looks.length);
+        looks.push(sprites.sort((a, b) => a.z - b.z || a.order - b.order).map((s) => ({ ...alone(s), z: s.z - 1000 })));
+      }
+      look[key] = seen.get(id)!;
+    };
+    if (p.directions.size) for (let r = 0; r < 8; r++) at(String(r), r, false);
+    for (const w of p.widths) at('w' + w, w, true);
+    return { sprite: p.name, directions: [...p.directions].sort(), widths: [...p.widths].sort(), look, looks };
+  }).filter((p) => p.looks.length > 0).sort((a, b) => a.sprite.localeCompare(b.sprite));
+
+  // the same picture as roomScene's, so its size and corner
+  const scene = roomScene(casts, layout, items);
+  if (!scene) return null;
+  const { offsetX, offsetY, width, height, missing } = scene;
+  for (const s of elements) {
+    s.x += offsetX - g.offsetX;
+    s.y += offsetY - g.offsetY;
+  }
+  return { ...g, offsetX, offsetY, width, height, elements, furniture, missing };
+}
+
+/** A class name the way the cast's alias index spells it. */
+function spelling(cast: FurniCast, lower: string): string {
+  const at = (fieldText(cast, 'memberalias.index') ?? '').split(/[\r\n]+/).find((l) => l.toLowerCase().startsWith(lower + '_a_0'));
+  return at ? at.slice(0, lower.length) : lower;
 }
 
 /** The part of the scene that isn't the black stage some rooms' backgrounds carry around them. */

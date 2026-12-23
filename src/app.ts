@@ -8,7 +8,8 @@
  *   GET /avatar?figure=...&dance=2      (dances 1-4, and action=wav|wlk|spk with anim=1: an animated PNG)
  *   format=gif on both: a GIF instead of the PNG / animated PNG (bg=RRGGBB draws it onto that colour)
  *   POST /room {"casts":"hh_room_kitchen","layout":"cr_kitchen","items":[{"sprite":"chair","x":1,"y":2,"z":0,"rotation":2}]}
- *                                       (a public room in slices, as JSON; "flat": true answers one PNG of it)
+ *                                       (a public room in slices, as JSON; "flat": true answers one PNG of it,
+ *                                       "kit": true the room in parts, with all the furniture its casts can draw)
  *   GET /health
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -16,6 +17,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { PNG } from 'pngjs';
 import { createRenderer, still, type ImagerOptions, type Picture, type ReadAsset } from './imager';
+import type { RoomSlice } from './room';
 
 export { DEFAULTS } from './imager';
 
@@ -76,12 +78,16 @@ export function createImager(config: ImagerConfig) {
         const scene = body === undefined ? 'bad' : await renderer.room(body);
         if (scene === 'bad') return void res.writeHead(400, { 'Content-Type': 'text/plain' }).end('bad room');
         if (!scene) return void res.writeHead(404, { 'Content-Type': 'text/plain' }).end('no such room layout in these casts');
+        const coded = <T extends RoomSlice>({ rgba, ...s }: T) => ({ ...s, png: png(s.width, s.height, rgba).toString('base64') });
+        if ('elements' in scene) {
+          const furniture = scene.furniture.map((p) => ({ ...p, looks: p.looks.map((l) => l.map(coded)) }));
+          return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ...scene, elements: scene.elements.map(coded), furniture }));
+        }
         if ((body as { flat?: unknown }).flat === true) {
           const { width, height, rgba } = scene.slices[0]!;
           return void res.writeHead(200, { 'Content-Type': 'image/png' }).end(png(width, height, rgba));
         }
-        const slices = scene.slices.map(({ rgba, ...s }) => ({ ...s, png: png(s.width, s.height, rgba).toString('base64') }));
-        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ...scene, slices }));
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ...scene, slices: scene.slices.map(coded) }));
       } catch (e) {
         console.error(url.pathname, (e as Error).message);
         res.writeHead(502, { 'Content-Type': 'text/plain' }).end('renderer error');

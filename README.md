@@ -123,7 +123,8 @@ from their room's own casts (Kepler: `rooms.ccts`, e.g. the kitchen's chef hat i
 the figure URL-encoded and the room's casts in `casts` (comma separated, read from `ROOM_CAST_PATH`): the picture uses
 the room's parts and the room's zoom (`#factorx` of its `.room` layout: most public rooms draw people at 32 px) unless
 `size` says otherwise. `raw=1` gives the client's own canvas (32x62 / 64x106), which keeps tall hats the website frame
-cuts.
+cuts. `sheet=1` gives everything a walking bot needs in one PNG, on that canvas: standing, the walk's four frames and
+sitting (columns), in directions 0 to 7 (rows).
 
 ### `GET /parts?casts=<the room's casts>[&size=b|s]`
 
@@ -149,6 +150,7 @@ A public room as the client builds it, for an editor that puts Habbos into it. T
 | `layout` | The layout's name: its `<layout>.room` field (Kepler: `rooms_models.model_name`). |
 | `items` | The room's own furniture (Kepler: `public_items` without the invisible ones): `[{ "sprite", "x", "y", "z", "rotation", "extra" }]`. `extra: true` for a piece sent with a second number, whose rotation the client reads as its width. |
 | `flat` | `true`: the whole room as one PNG. |
+| `kit` | `true`: the room in pieces instead, for an editor that moves its furniture (below). |
 
 The answer is `{ zoom, heightFactor, offsetX, offsetY, width, height, slices: [{ x, y, width, height, z, add, png }], missing }`
 (`png` in base64). Tile (x, y) at height h has its left corner, at the middle of its height, at
@@ -156,6 +158,12 @@ The answer is `{ zoom, heightFactor, offsetX, offsetY, width, height, slices: [{
 that tile goes before the first slice whose `z` is above `1000 * (x + y + 1) + 2` (plus `1000 * h` at zoom 64), and is
 then behind the counter and in front of the wall as in the hotel. A slice with `add` is light: add it to what is below
 (canvas `lighter`). `missing` names furniture the casts have no picture for. Animations and billboards aren't drawn.
+
+With `kit: true` the answer is `{ zoom, heightFactor, offsetX, offsetY, width, height, elements, furniture, missing }`:
+the layout's own pictures (`elements`, slices with their exact depth) and, for every piece of furniture the casts have a
+picture for, what it looks like in each rotation (`furniture`), so an editor can move, turn and add furniture without
+asking again. Drawn together by depth, equal ones in the order of the furniture list, they give the same picture as
+`flat`. The fields are described at `RoomKit` in `src/room.ts`.
 
 ### `GET /health`
 

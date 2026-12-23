@@ -10,11 +10,11 @@
  */
 import { loadCast, renderFloorFurni, renderIcon, renderPoster, renderWallItem, type FurniCast, type Rendered } from './render';
 import { renderAnimation } from './animation';
-import { PeopleAssets, guessSex, parseBotFigure, parseFigure, parseFigureData, partChoices, renderAvatar, roomHeightFactor, roomZoom, websiteAvatar, websiteAvatarFrames, type FigureData, type PartModel } from './avatar';
+import { PeopleAssets, guessSex, parseBotFigure, parseFigure, parseFigureData, partChoices, renderAvatar, roomHeightFactor, roomZoom, websiteAvatar, websiteAvatarFrames, type AvatarImage, type FigureData, type PartModel } from './avatar';
 import { encodeApng } from './apng';
 import { encodeGif } from './gif';
 import { avatarOptions } from './avatar-query';
-import { roomScene, type RoomItem, type RoomScene } from './room';
+import { roomKit, roomScene, type RoomItem, type RoomKit, type RoomScene } from './room';
 
 /** An asset's bytes, or null when it doesn't exist (throw for other failures). */
 export type ReadAsset = (path: string) => Promise<Uint8Array | null>;
@@ -152,9 +152,10 @@ export function createRenderer(readAsset: ReadAsset, options: ImagerOptions = {}
   }
 
   /** A public room with its furniture, in slices a Habbo can stand between (see room.ts): POST /room with
-   *  { casts: "hh_room_kitchen", layout: "cr_kitchen", items: [{ sprite, x, y, z, rotation, extra }], flat }. */
-  async function room(body: unknown): Promise<RoomScene | null | 'bad'> {
-    const b = (body ?? {}) as { casts?: unknown; layout?: unknown; items?: unknown; flat?: unknown };
+   *  { casts: "hh_room_kitchen", layout: "cr_kitchen", items: [{ sprite, x, y, z, rotation, extra }], flat }, or, with
+   *  kit: true, in parts with all the furniture the room's casts can draw. */
+  async function room(body: unknown): Promise<RoomScene | RoomKit | null | 'bad'> {
+    const b = (body ?? {}) as { casts?: unknown; layout?: unknown; items?: unknown; flat?: unknown; kit?: unknown };
     if (typeof b.casts !== 'string' || typeof b.layout !== 'string' || !/^[A-Za-z0-9_]{1,60}$/.test(b.layout)) return 'bad';
     if (b.items !== undefined && (!Array.isArray(b.items) || b.items.length > 2000)) return 'bad';
     const items: RoomItem[] = [];
@@ -164,7 +165,8 @@ export function createRenderer(readAsset: ReadAsset, options: ImagerOptions = {}
       items.push({ sprite: i.sprite, x, y, z, rotation, extra: i.extra === true });
     }
     const casts = await sceneCasts(b.casts);
-    return casts === 'bad' ? 'bad' : roomScene(casts, b.layout, items, b.flat === true);
+    if (casts === 'bad') return 'bad';
+    return b.kit === true ? roomKit(casts, b.layout, items) : roomScene(casts, b.layout, items, b.flat === true);
   }
 
   /** A bot (its figure in the client's bot format) in its room: the room's own parts, and the room's zoom (most
@@ -180,6 +182,11 @@ export function createRenderer(readAsset: ReadAsset, options: ImagerOptions = {}
     if (options.dance || options.anim) {
       const a = websiteAvatarFrames(people, parsed, options);
       return moving(a.width, a.height, a.frames.map((rgba) => ({ rgba, ticks: 1 })), a.fps, 0, q);
+    }
+    // sheet=1: the client's canvas standing, in the walk's four frames and sitting (columns), turned 0 to 7 (rows)
+    if (flag(q.get('sheet'))) {
+      const poses = [{ action: 'std' }, ...[0, 1, 2, 3].map((frame) => ({ action: 'wlk', frame })), { action: 'sit' }];
+      return still(sheet(Array.from({ length: 8 }, (_, d) => poses.map((p) => renderAvatar(people, parsed, { ...p, direction: d, headDirection: d, small: options.size === 's' })))), q);
     }
     // raw=1: the client's own canvas (32x62 / 64x106), which keeps tall hats the website's 32x55 / 64x110 frame cuts
     if (flag(q.get('raw'))) return still(renderAvatar(people, parsed, { ...options, small: options.size === 's' }), q);
@@ -294,6 +301,16 @@ export function createRenderer(readAsset: ReadAsset, options: ImagerOptions = {}
   }
 
   return { render, parts, convert, room, castCount: () => casts.size, figureData: async () => (await getPeople()).data };
+}
+
+/** Pictures of one size in rows, as one picture. */
+function sheet(rows: AvatarImage[][]): AvatarImage {
+  const { width: w, height: h } = rows[0]![0]!;
+  const width = w * rows[0]!.length, rgba = new Uint8ClampedArray(width * h * rows.length * 4);
+  rows.forEach((row, r) => row.forEach((img, c) => {
+    for (let y = 0; y < h; y++) rgba.set(img.rgba.subarray(y * w * 4, (y + 1) * w * 4), ((r * h + y) * width + c * w) * 4);
+  }));
+  return { width, height: h * rows.length, rgba };
 }
 
 /** The colours the figure data offers per part (both sexes): skin for the head parts, the top's for the sleeves. */

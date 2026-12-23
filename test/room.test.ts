@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { createImager } from '../src/app';
 import { MemberType, type Bitmap, type CastMemberSlot } from '../src/director/index';
 import type { FurniCast } from '../src/render';
-import { roomScene, type RoomScene } from '../src/room';
+import { roomKit, roomScene, type RoomScene } from '../src/room';
 
 // A made-up room (the hotel's own casts aren't part of this repository): 32 px tiles, 16 px a height level.
 const LAYOUT = `<roomdata>
@@ -60,6 +60,9 @@ const room = () => cast([
   ['bar_a_0_2_0', plain(12, 20, 0xff0000)],
   ['bar_b_0_2_0', plain(12, 6, 0xffff00)],
   ['bar.props', '["b": [#zshift: [0, 0, 1500], #ink: 0]]'],
+  ['Table_a_0_1_2_0', plain(20, 8, 0x0000ff)],
+  ['Table_sd', plain(4, 4, 0x000000)],
+  ['memberalias.index', 'Bar_a_0_4_0=bar_a_0_2_0*\rBar_b_0_4_0=bar_b_0_2_0*'],
 ]);
 
 /** The scene's colour at a point, slices in order. */
@@ -112,6 +115,38 @@ describe('roomScene', () => {
   it('is one picture when flat, and nothing without the layout', () => {
     expect(roomScene([room()], 'test', [{ sprite: 'bar', x: 2, y: 1, z: 1, rotation: 2 }], true)!.slices).toHaveLength(1);
     expect(roomScene([room()], 'other', [])).toBeNull();
+  });
+});
+
+describe('roomKit', () => {
+  const kit = (items: Parameters<typeof roomKit>[2] = []) => roomKit([room()], 'test', items)!;
+
+  it('has the room\'s own sprites one by one, in roomScene\'s place', () => {
+    const { offsetX, offsetY, width, height, elements } = kit();
+    expect({ offsetX, offsetY, width, height }).toEqual({ offsetX: 90, offsetY: 30, width: 200, height: 100 });
+    expect(elements.map((e) => [e.x, e.y, e.z, e.add])).toEqual([[0, 0, 0, false], [30, 30, 3, false], [60, 0, 9000, true]]);
+  });
+
+  it('lists the furniture the casts can draw, with what each rotation looks like', () => {
+    const [bar, table] = kit().furniture;
+    expect(bar).toMatchObject({ sprite: 'bar', directions: [2, 4], widths: [] });
+    // turned to 0 or 1 the client goes on to the next picture it has
+    expect([bar!.look['0'], bar!.look['1'], bar!.look['2']]).toEqual([bar!.look['2'], bar!.look['2'], bar!.look['2']]);
+    expect(bar!.look['4']).not.toBe(bar!.look['2']);
+    expect(table).toMatchObject({ sprite: 'Table', directions: [], widths: [1], look: { w1: 0 } });
+  });
+
+  it('places a piece\'s layers from its tile, as roomScene draws it', () => {
+    const { offsetX, offsetY, zoom, heightFactor, furniture } = kit();
+    const [a, b] = furniture[0]!.looks[furniture[0]!.look['2']!]!;
+    const x = offsetX + (2 - 1) * (zoom / 2) + a!.x, y = offsetY + (2 + 1) * (zoom / 4) - heightFactor + a!.y;
+    expect([x, y, a!.width, a!.height, a!.z]).toEqual([106, 38, 12, 20, 0]);
+    expect(b!.z).toBe(1500);
+  });
+
+  it('names what is in the room without a picture, also a piece with only a shadow at that width', () => {
+    expect(kit([{ sprite: 'Table', x: 3, y: 3, z: 0, rotation: 0, extra: true }]).missing).toEqual(['poster', 'Table']);
+    expect(roomKit([room()], 'other', [])).toBeNull();
   });
 });
 
